@@ -1,245 +1,4 @@
 import os
-import mysql.connector
-from mysql.connector import Error
-from dotenv import load_dotenv
-from datetime import date
-import re
-
-load_dotenv('password.env')
-
-def create_connection():
-    """Creates and returns a connection to the MySQL database."""
-    try:
-        connection = mysql.connector.connect(
-            host='localhost',
-            database='laundromat_db',
-            user='root',
-            password=os.getenv('LAUNDROMAT_DB_PASSWORD')
-        )
-        if connection.is_connected():
-            return connection
-    except Error as e:
-        print(f"Error while connecting to MySQL: {e}")
-        return None
-
-def generate_customer_id(cursor):
-    """Generates the next sequential ID in the format CS10000 to CS19999."""
-    cursor.execute("SELECT customerID FROM customer ORDER BY customerID DESC LIMIT 1;")
-    result = cursor.fetchone()
-    
-    if not result or not result[0]:
-        return "CS10000"
-    
-    last_id = result[0]
-    numeric_part = int(last_id[2:])
-    next_numeric = numeric_part + 1
-    
-    return f"CS{next_numeric}"
-
-def validate_email(email):
-    """Validates that email ends with allowed domains from proposal."""
-    allowed_domains = ("@gmail.com", "@yahoo.com", "@outlook.com")
-    return email.lower().endswith(allowed_domains)
-
-def validate_mobile(mobile):
-    """Validates that mobile number is exactly 11 digits."""
-    return mobile.isdigit() and len(mobile) == 11
-
-def add_customer(first_name, last_name, middle_initial, street_address, city, branch_id, mobile_number, email):
-    """Adds a new customer with validation rules matching the proposal."""
-    if not validate_mobile(mobile_number):
-        print("Error: Mobile number must be exactly 11 digits.")
-        return
-    
-    if not validate_email(email):
-        print("Error: Email must end with @gmail.com, @yahoo.com, or @outlook.com.")
-        return
-
-    connection = None
-    cursor = None
-    try:
-        connection = create_connection()
-        if connection:
-            cursor = connection.cursor()
-            
-            # Verify branch exists first (good practice for foreign keys)
-            cursor.execute("SELECT branchCode FROM branch WHERE branchCode = %s;", (branch_id,))
-            if not cursor.fetchone():
-                print(f"Error: Branch code '{branch_id}' does not exist.")
-                return
-
-            cust_id = generate_customer_id(cursor)
-            current_date = date.today().strftime('%Y-%m-%d')
-            status = 'active'
-            
-            query = """
-                INSERT INTO customer (customerID, firstName, lastName, middleInitial, 
-                                      custStreetAddress, custCity, registeredAtBranch, 
-                                      custMobileNumber, custEmail, dateJoined, membershipStatus) 
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """
-            values = (cust_id, first_name, last_name, middle_initial, 
-                      street_address, city, branch_id, mobile_number, email, current_date, status)
-            
-            cursor.execute(query, values)
-            connection.commit()
-            print(f"Successfully registered customer {first_name} {last_name} with ID: {cust_id}!")
-
-    except Error as e:
-        print(f"Error while adding customer: {e}")
-
-    finally:
-        if cursor:
-            cursor.close()
-        if connection and connection.is_connected():
-            connection.close()
-
-
-def view_customer_records(search_term="ALL"):
-    """
-    Handles viewing records based on proposal specs:
-    - 'ALL' for entire table.
-    - 'due' for filtered status.
-    - Specific customerID with error message if not found.
-    """
-    connection = None
-    cursor = None
-    try:
-        connection = create_connection()
-        if connection:
-            cursor = connection.cursor()
-            search_clean = search_term.strip().lower()
-            
-            if search_clean == "all":
-                cursor.execute("SELECT * FROM customer;")
-                results = cursor.fetchall()
-                print("\n--- All Customer Records ---")
-                
-            elif search_clean == "due":
-                cursor.execute("SELECT * FROM customer WHERE LOWER(membershipStatus) = 'due';")
-                results = cursor.fetchall()
-                print("\n--- Customers with 'Due' Membership Status ---")
-                
-            else:
-                query = "SELECT * FROM customer WHERE customerID = %s;"
-                cursor.execute(query, (search_term.upper(),))
-                results = cursor.fetchall()
-                
-                if not results:
-                    print(f"Error: Customer ID '{search_term.upper()}' does not exist.")
-                    return
-                print(f"\n--- Record for Customer ID: {search_term.upper()} ---")
-            
-            if not results:
-                print("No records found in the table.")
-            else:
-                for row in results:
-                    print(f"ID: {row[0]} | Name: {row[1]} {row[3]}. {row[2]} | Address: {row[4]}, {row[5]} | Branch: {row[6]} | Phone: {row[7]} | Email: {row[8]} | Joined: {row[9]} | Status: {row[10]}")
-            print("-" * 50)
-
-    except Error as e:
-        print(f"Error while fetching records: {e}")
-
-    finally:
-        if cursor:
-            cursor.close()
-        if connection and connection.is_connected():
-            connection.close()
-
-
-def update_customer(customer_id, new_status=None, new_street=None, new_city=None, new_email=None, new_phone=None):
-    """Updates existing customer records, returning an error message if the ID does not exist."""
-    if new_phone and not validate_mobile(new_phone):
-        print("Error: Updated mobile number must be exactly 11 digits.")
-        return
-    if new_email and not validate_email(new_email):
-        print("Error: Updated email must end with @gmail.com, @yahoo.com, or @outlook.com.")
-        return
-
-    connection = None
-    cursor = None
-    try:
-        connection = create_connection()
-        if connection:
-            cursor = connection.cursor()
-            
-            # Check if customer exists first
-            cursor.execute("SELECT customerID FROM customer WHERE customerID = %s;", (customer_id.upper(),))
-            if not cursor.fetchone():
-                print(f"Error: Customer ID '{customer_id.upper()}' does not exist.")
-                return
-
-            updates = []
-            values = []
-            
-            if new_status:
-                updates.append("membershipStatus = %s")
-                values.append(new_status)
-            if new_street:
-                updates.append("custStreetAddress = %s")
-                values.append(new_street)
-            if new_city:
-                updates.append("custCity = %s")
-                values.append(new_city)
-            if new_email:
-                updates.append("custEmail = %s")
-                values.append(new_email)
-            if new_phone:
-                updates.append("custMobileNumber = %s")
-                values.append(new_phone)
-                
-            if not updates:
-                print("No updates provided.")
-                return
-                
-            values.append(customer_id.upper())
-            query = f"UPDATE customer SET {', '.join(updates)} WHERE customerID = %s;"
-            
-            cursor.execute(query, tuple(values))
-            connection.commit()
-            print(f"Successfully updated record for Customer ID: {customer_id.upper()}!")
-
-    except Error as e:
-        print(f"Error while updating customer: {e}")
-
-    finally:
-        if cursor:
-            cursor.close()
-        if connection and connection.is_connected():
-            connection.close()
-
-
-def delete_customer(customer_id):
-    """Removes a duplicate customer record, returning an error message if the ID does not exist."""
-    connection = None
-    cursor = None
-    try:
-        connection = create_connection()
-        if connection:
-            cursor = connection.cursor()
-            
-            # Check if customer exists first to return required error message
-            cursor.execute("SELECT customerID FROM customer WHERE customerID = %s;", (customer_id.upper(),))
-            if not cursor.fetchone():
-                print(f"Error: Customer ID '{customer_id.upper()}' does not exist.")
-                return
-
-            query = "DELETE FROM customer WHERE customerID = %s;"
-            cursor.execute(query, (customer_id.upper(),))
-            connection.commit()
-            
-            print(f"Successfully removed customer duplicate ID: {customer_id.upper()}!")
-
-    except Error as e:
-        print(f"Error while deleting customer: {e}")
-
-    finally:
-        if cursor:
-            cursor.close()
-        if connection and connection.is_connected():
-            connection.close()
-
-import os
 import random
 from datetime import date
 import mysql.connector
@@ -257,6 +16,20 @@ SERVICE_RATES = {
     "wash": 70.0,
     "wash & dry": 105.0,
 }
+
+# =====================================================================
+# FUNCTION TO CANCEL AT ANY TIME
+# =====================================================================
+class CancelAction(Exception):
+    """Raised when the user cancels the current CLI prompt or action."""
+CANCEL_TOKEN = "/cancel"
+def ask(prompt_text, allow_blank=False, upper=False):
+    val = input(prompt_text).strip()
+    if val.lower() == CANCEL_TOKEN:
+        raise CancelAction
+    if allow_blank and val == "":
+        return None
+    return val.upper() if upper else val
 
 
 # =====================================================================
@@ -297,11 +70,65 @@ def verify_passkey(provided_key, expected_key, role_label):
     return True
 
 
+def prompt_valid_mobile(prompt_text="Mobile (11 digits): ", allow_blank=False):
+    while True:
+        val = ask(prompt_text, allow_blank = allow_blank)
+        if allow_blank and val is None:
+            return None
+        if validate_mobile(val):
+            return val
+        print("Error: Mobile number must be 11 digits.")
+
+
+def prompt_valid_email(prompt_text="Email (@gmail.com, @yahoo.com, @outlook.com): ", allow_blank=False):
+    while True:
+        val = ask(prompt_text, allow_blank = allow_blank)
+        if allow_blank and val is None:
+            return None
+        if validate_email(val):
+            return val
+        print("Error: Email must end with @gmail.com, @yahoo.com, or @outlook.com.")
+
+
 def record_exists(cursor, table_name, column_name, value):
     """Checks whether a record with the given column value exists."""
     query = f"SELECT 1 FROM {table_name} WHERE {column_name} = %s LIMIT 1;"
     cursor.execute(query, (value,))
     return cursor.fetchone() is not None
+
+
+def fetch_record(table_name, column_name, record_id):
+    """Returns a single row tuple if found, or None if not found / on connection error."""
+    conn = create_connection()
+    if not conn:
+        print("Error: Could not connect to database.")
+        return None
+    cursor = conn.cursor()
+    try:
+        query = f"SELECT * FROM {table_name} WHERE {column_name} = %s LIMIT 1;"
+        cursor.execute(query, (record_id,))
+        return cursor.fetchone()
+    finally:
+        cursor.close()
+        if conn.is_connected():
+            conn.close()
+
+
+def print_record_table(headers, row, title = "Current Record"):
+    """Displays a single database row in an auto-sized ASCII table."""
+    values = [str(v) for v in row]
+    widths = [max(len(h), len(v)) for h, v in zip(headers, values)]
+
+    def fmt_line(items):
+        return "| " + " | ".join(item.ljust(w) for item, w in zip(items, widths)) + " |"
+
+    border = "+-" + "-+-".join("-" * w for w in widths) + "-+"
+    print(f"\n{title}:")
+    print(border)
+    print(fmt_line(headers))
+    print(border)
+    print(fmt_line(values))
+    print(border)
 
 
 # =====================================================================
@@ -323,6 +150,8 @@ def generate_branch_code(cursor, manual_code=None):
 
     last_code = row[0].strip().upper()
     num = int(last_code[1:]) + 1
+    if num > 99:
+        raise ValueError("Branch code limit B99 has already been reached!")
     return f"B{num:02d}"
 
 
@@ -493,9 +322,12 @@ def update_branch(
     if new_email is not None and not validate_email(new_email):
         print("Error: Updated email must end with @gmail.com, @yahoo.com, or @outlook.com.")
         return
-    if new_status is not None and new_status not in ("in operation", "permanently closed"):
-        print("Error: Invalid branch status. Use 'in operation' or 'permanently closed'.")
-        return
+    if new_status is not None:
+        normalized_status = new_status.strip().lower()
+        if normalized_status not in ("in operation", "permanently closed"):
+            print("Error: Invalid branch status. Use 'in operation' or 'permanently closed'.")
+            return
+        new_status = normalized_status
 
     conn = create_connection()
     if not conn:
@@ -710,9 +542,12 @@ def update_employee(
     if new_email is not None and not validate_email(new_email):
         print("Error: Updated email must end with @gmail.com, @yahoo.com, or @outlook.com.")
         return
-    if new_activity_status is not None and new_activity_status not in ("active", "on leave", "resigned"):
-        print("Error: Invalid activity status. Use 'active', 'on leave', or 'resigned'.")
-        return
+    if new_activity_status is not None:
+        normalized_status = new_activity_status.strip().lower()
+        if normalized_status not in ("active", "on leave", "resigned"):
+            print("Error: Invalid activity status. Use 'active', 'on leave', or 'resigned'.")
+            return
+        new_activity_status = normalized_status
 
     conn = create_connection()
     if not conn:
@@ -767,7 +602,6 @@ def update_employee(
         cursor.close()
         if conn.is_connected():
             conn.close()
-
 
 def delete_employee(admin_passkey, employee_id):
     """Deletes an employee called by employeeID (Admin only)."""
@@ -921,9 +755,12 @@ def update_customer(
     if new_email is not None and not validate_email(new_email):
         print("Error: Updated email must end with @gmail.com, @yahoo.com, or @outlook.com.")
         return
-    if new_status is not None and new_status not in ("active", "due", "expired"):
-        print("Error: Invalid membership status. Use 'active', 'due', or 'expired'.")
-        return
+    if new_status is not None:
+        normalized_status = new_status.strip().lower()
+        if normalized_status not in ("active", "due", "expired"):
+            print("Error: Invalid membership status. Use 'active', 'due', or 'expired'.")
+            return
+        new_status = normalized_status
 
     conn = create_connection()
     if not conn:
@@ -968,7 +805,6 @@ def update_customer(
         cursor.close()
         if conn.is_connected():
             conn.close()
-
 
 def delete_customer(customer_id):
     """Deletes a customer called by customerID."""
@@ -1057,7 +893,7 @@ def add_laundry_order(employee_passkey, branch_code, customer_id, service_type, 
             conn.close()
 
 
-def view_laundry_orders(search_term="ALL", service_type_filter=None):
+def view_laundry_orders(search_term="ALL", service_type_filter = None):
     """Views orders by orderID, 'ALL' (case-insensitive), or filtered by serviceType."""
     conn = create_connection()
     if not conn:
@@ -1109,7 +945,8 @@ def view_laundry_orders(search_term="ALL", service_type_filter=None):
 
 def update_laundry_order(order_id, new_status):
     """Updates order status called by orderID."""
-    if new_status not in ("processing", "done"):
+    normalized_status = new_status.strip().lower()
+    if normalized_status not in ("processing", "done"):
         print("Error: Invalid order status. Use 'processing' or 'done'.")
         return
 
@@ -1123,9 +960,9 @@ def update_laundry_order(order_id, new_status):
             print(f"Error: Order ID '{o_id}' does not exist.")
             return
 
-        cursor.execute("UPDATE laundryOrder SET orderStatus = %s WHERE orderID = %s;", (new_status, o_id))
+        cursor.execute("UPDATE laundryOrder SET orderStatus = %s WHERE orderID = %s;", (normalized_status, o_id))
         conn.commit()
-        print(f"Successfully updated order '{o_id}' status to '{new_status}'.")
+        print(f"Successfully updated order '{o_id}' status to '{normalized_status}'.")
     except Error as e:
         print(f"Error while updating laundry order: {e}")
     finally:
@@ -1161,148 +998,308 @@ def delete_laundry_order(order_id):
 # INTERACTIVE CLI MENU
 # =====================================================================
 
+BRANCH_HEADERS = ["Code", "Name", "Phone", "Email", "Street", "City", "Status"]
+
+EMPLOYEE_HEADERS = [
+    "ID", "First Name", "Last Name", "Role", "Year Hired",
+    "Street", "City", "Phone", "Email", "Status", "Branch"
+]
+
+CUSTOMER_HEADERS = [
+    "ID", "First Name", "Last Name", "Street", "City",
+    "Phone", "Email", "Date Joined", "Status", "Branch"
+]
+
+ORDER_HEADERS = [
+    "Order ID", "Customer ID", "Branch Code", "Service Type",
+    "Weight (kg)", "Order Date", "Total (PHP)", "Status"
+]
+
 def run_cli():
     while True:
-        print("\n=== LAUNDROMAT DATABASE SYSTEM ===")
-        print("1. Branch Management (Admin)")
-        print("2. Employee Management (Admin)")
-        print("3. Customer Management (Employee)")
-        print("4. Laundry Orders Management (Employee)")
-        print("0. Exit")
-        choice = input("Select an option: ").strip()
+        try:
+            print("\n=== LAUNDROMAT DATABASE SYSTEM ===")
+            print("1. Branch Management (Admin)")
+            print("2. Employee Management (Admin)")
+            print("3. Customer Management (Employee)")
+            print("4. Laundry Orders Management (Employee)")
+            print("0. Exit")
+            print("Type '/cancel' if you wish to withdraw from a function.")
+            choice = ask("Select an option: ")
 
-        if choice == "1":
-            print("\n[Branch] 1) Add  2) View/Filter  3) Update  4) Delete")
-            sub = input("Action: ").strip()
-            if sub == "1":
-                pk = input("Admin Passkey: ").strip()
-                code = input("Manual Branch Code (leave blank for auto e.g. B01): ").strip() or None
-                name = input("Branch Name: ").strip()
-                phone = input("Mobile (11 digits): ").strip()
-                email = input("Email: ").strip()
-                street = input("Street: ").strip()
-                city = input("City: ").strip()
-                add_branch(pk, name, phone, email, street, city, code)
-            elif sub == "2":
-                pk = input("Admin Passkey: ").strip()
-                mode = input("Search by branchCode, 'ALL', or type 'CITY' to filter by city: ").strip()
-                if mode.lower() == "city":
-                    city_f = input("Enter Philippine City: ").strip()
-                    view_branch_records(pk, city_filter=city_f)
+            if choice == "1":
+                print("\n[Branch] 1) Add  2) View/Filter  3) Update  4) Delete")
+                sub = ask("Action: ")
+
+                if sub == "1":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    code = ask("Manual Branch Code (leave blank for auto): ", allow_blank = True, upper = True)
+                    name = ask("Branch Name: ")
+                    phone = prompt_valid_mobile("Mobile (11 digits): ")
+                    email = prompt_valid_email("Email (@gmail.com, @yahoo.com, @outlook.com): ")
+                    street = ask("Street: ")
+                    city = ask("City: ")
+                    add_branch(pk, name, phone, email, street, city, code)
+
+                elif sub == "2":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    mode = ask("Search by branchCode, 'ALL', or type 'CITY' to filter by city: ")
+                    if mode.lower() == "city":
+                        city_f = ask("Enter Philippine City (do not include the word 'City'): ")
+                        view_branch_records(pk, city_filter = city_f)
+                    else:
+                        view_branch_records(pk, search_term = mode)
+
+                elif sub == "3":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    code = ask("Target Branch Code: ", upper = True)
+                    row = fetch_record("branch", "branchCode", code)
+                    if not row:
+                        print(f"Error: Branch '{code}' was not found.")
+                        continue
+
+                    print_record_table(BRANCH_HEADERS, row, title = f"Current Branch [{code}]")
+                    name = ask("New Name (blank to skip): ", allow_blank = True)
+                    phone = prompt_valid_mobile("New Mobile (blank to skip): ", allow_blank = True)
+                    email = prompt_valid_email("New Email (blank to skip): ", allow_blank = True)
+                    street = ask("New Street (blank to skip): ", allow_blank = True)
+                    city = ask("New City (blank to skip): ", allow_blank = True)
+                    status = ask("New Status ('in operation' / 'permanently closed', blank to skip): ", allow_blank = True)
+                    if status is not None:
+                        status = status.lower()
+                    update_branch(pk, code, name, phone, email, street, city, status)
+
+                elif sub == "4":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    code = ask("Target Branch Code to delete: ", upper = True)
+                    row = fetch_record("branch", "branchCode", code)
+                    if not row:
+                        print(f"Error: Branch '{code}' was not found.")
+                        continue
+
+                    print_record_table(BRANCH_HEADERS, row, title = f"Branch to Delete [{code}]")
+                    confirm = ask(f"Delete branch '{code}'? (y/n): ").lower()
+                    if confirm == "y":
+                        delete_branch(pk, code)
+                    else:
+                        print("Deletion cancelled.")
+
                 else:
-                    view_branch_records(pk, search_term=mode)
-            elif sub == "3":
-                pk = input("Admin Passkey: ").strip()
-                code = input("Target Branch Code: ").strip()
-                name = input("New Name (blank to skip): ").strip() or None
-                phone = input("New Mobile (blank to skip): ").strip() or None
-                email = input("New Email (blank to skip): ").strip() or None
-                street = input("New Street (blank to skip): ").strip() or None
-                city = input("New City (blank to skip): ").strip() or None
-                status = input("New Status ('in operation' / 'permanently closed', blank to skip): ").strip() or None
-                update_branch(pk, code, name, phone, email, street, city, status)
-            elif sub == "4":
-                pk = input("Admin Passkey: ").strip()
-                code = input("Target Branch Code to delete: ").strip()
-                delete_branch(pk, code)
+                    print("Invalid branch action.")
 
-        elif choice == "2":
-            print("\n[Employee] 1) Add  2) View/Filter  3) Update  4) Delete")
-            sub = input("Action: ").strip()
-            if sub == "1":
-                pk = input("Admin Passkey: ").strip()
-                branch_c = input("Working At Branch Code: ").strip()
-                role = input("Role: ").strip()
-                yr = input("Year Hired (YYYY): ").strip()
-                fn = input("First Name: ").strip()
-                ln = input("Last Name: ").strip()
-                street = input("Street: ").strip()
-                city = input("City: ").strip()
-                email = input("Email: ").strip()
-                phone = input("Mobile (11 digits): ").strip()
-                add_employee(pk, branch_c, role, yr, fn, ln, street, city, email, phone)
-            elif sub == "2":
-                pk = input("Admin Passkey: ").strip()
-                mode = input("Search by employeeID, 'ALL', or type 'YEAR' to filter by yearHired: ").strip()
-                if mode.lower() == "year":
-                    yr_f = input("Enter Year Hired: ").strip()
-                    view_employee_records(pk, year_hired_filter=yr_f)
+            elif choice == "2":
+                print("\n[Employee] 1) Add  2) View/Filter  3) Update  4) Delete")
+                sub = ask("Action: ")
+
+                if sub == "1":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    branch_c = ask("Working At Branch Code: ", upper = True)
+                    role = ask("Role: ")
+                    yr = ask("Year Hired (YYYY): ")
+                    fn = ask("First Name: ")
+                    ln = ask("Last Name: ")
+                    street = ask("Street: ")
+                    city = ask("City: ")
+                    phone = prompt_valid_mobile("Mobile (11 digits): ")
+                    email = prompt_valid_email("Email (@gmail.com, @yahoo.com, @outlook.com): ")
+                    add_employee(pk, branch_c, role, yr, fn, ln, street, city, email, phone)
+
+                elif sub == "2":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    mode = ask("Search by employeeID, 'ALL', or type 'YEAR' to filter by yearHired: ")
+                    if mode.lower() == "year":
+                        yr_f = ask("Enter Year Hired: ")
+                        view_employee_records(pk, year_hired_filter = yr_f)
+                    else:
+                        view_employee_records(pk, search_term = mode)
+
+                elif sub == "3":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    eid = ask("Target Employee ID: ", upper = True)
+                    row = fetch_record("employee", "employeeID", eid)
+                    if not row:
+                        print(f"Error: Employee ID '{eid}' was not found.")
+                        continue
+
+                    print_record_table(EMPLOYEE_HEADERS, row, title = f"Current Employee [{eid}]")
+                    st = ask("New Activity Status ('active'/'on leave'/'resigned', blank to skip): ", allow_blank = True)
+                    if st is not None:
+                        st = st.lower()
+                    role = ask("New Role (blank to skip): ", allow_blank = True)
+                    street = ask("New Street (blank to skip): ", allow_blank = True)
+                    city = ask("New City (blank to skip): ", allow_blank = True)
+                    email = prompt_valid_email("New Email (blank to skip): ", allow_blank = True)
+                    phone = prompt_valid_mobile("New Mobile (blank to skip): ", allow_blank = True)
+                    b_code = ask("New Working Branch Code (blank to skip): ", allow_blank = True, upper = True)
+                    update_employee(pk, eid, st, role, street, city, email, phone, b_code)
+
+                elif sub == "4":
+                    pk = ask("Admin Passkey: ")
+                    if not verify_passkey(pk, ADMIN_PASSKEY, "administrator"):
+                        continue
+                    eid = ask("Target Employee ID to delete: ", upper = True)
+                    row = fetch_record("employee", "employeeID", eid)
+                    if not row:
+                        print(f"Error: Employee ID '{eid}' was not found.")
+                        continue
+
+                    print_record_table(EMPLOYEE_HEADERS, row, title = f"Employee to Delete [{eid}]")
+                    confirm = ask(f"Delete employee '{eid}'? (y/n): ").lower()
+                    if confirm == "y":
+                        delete_employee(pk, eid)
+                    else:
+                        print("Deletion cancelled.")
+
                 else:
-                    view_employee_records(pk, search_term=mode)
-            elif sub == "3":
-                pk = input("Admin Passkey: ").strip()
-                eid = input("Target Employee ID: ").strip()
-                st = input("New Activity Status ('active'/'on leave'/'resigned', blank to skip): ").strip() or None
-                role = input("New Role (blank to skip): ").strip() or None
-                street = input("New Street (blank to skip): ").strip() or None
-                city = input("New City (blank to skip): ").strip() or None
-                email = input("New Email (blank to skip): ").strip() or None
-                phone = input("New Mobile (blank to skip): ").strip() or None
-                b_code = input("New Working Branch Code (blank to skip): ").strip() or None
-                update_employee(pk, eid, st, role, street, city, email, phone, b_code)
-            elif sub == "4":
-                pk = input("Admin Passkey: ").strip()
-                eid = input("Target Employee ID to delete: ").strip()
-                delete_employee(pk, eid)
+                    print("Invalid employee action.")
 
-        elif choice == "3":
-            print("\n[Customer] 1) Add  2) View/Filter  3) Update  4) Delete")
-            sub = input("Action: ").strip()
-            if sub == "1":
-                pk = input("Employee Passkey: ").strip()
-                b_code = input("Registered At Branch Code: ").strip()
-                fn = input("First Name: ").strip()
-                ln = input("Last Name: ").strip()
-                street = input("Street: ").strip()
-                city = input("City: ").strip()
-                phone = input("Mobile (11 digits): ").strip()
-                email = input("Email: ").strip()
-                add_customer(pk, b_code, fn, ln, street, city, phone, email)
-            elif sub == "2":
-                term = input("Enter customerID, 'ALL', or 'due': ").strip()
-                view_customer_records(term)
-            elif sub == "3":
-                cid = input("Target Customer ID: ").strip()
-                st = input("New Membership Status ('active'/'due'/'expired', blank to skip): ").strip() or None
-                street = input("New Street (blank to skip): ").strip() or None
-                city = input("New City (blank to skip): ").strip() or None
-                email = input("New Email (blank to skip): ").strip() or None
-                phone = input("New Mobile (blank to skip): ").strip() or None
-                update_customer(cid, st, street, city, email, phone)
-            elif sub == "4":
-                cid = input("Target Customer ID to delete: ").strip()
-                delete_customer(cid)
+            elif choice == "3":
+                print("\n[Customer] 1) Add  2) View/Filter  3) Update  4) Delete")
+                sub = ask("Action: ")
 
-        elif choice == "4":
-            print("\n[Laundry Orders] 1) Add  2) View/Filter  3) Update  4) Delete")
-            sub = input("Action: ").strip()
-            if sub == "1":
-                pk = input("Employee Passkey: ").strip()
-                b_code = input("Branch Code: ").strip()
-                cid = input("Customer ID: ").strip()
-                srv = input("Service Type ('dry', 'wash', 'wash & dry'): ").strip()
-                wt = input("Weight in KG: ").strip()
-                add_laundry_order(pk, b_code, cid, srv, wt)
-            elif sub == "2":
-                mode = input("Search by orderID, 'ALL', or type 'SERVICE' to filter by serviceType: ").strip()
-                if mode.lower() == "service":
-                    srv_f = input("Enter Service Type ('dry', 'wash', 'wash & dry'): ").strip()
-                    view_laundry_orders(service_type_filter=srv_f)
+                if sub == "1":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    b_code = ask("Registered At Branch Code: ", upper = True)
+                    fn = ask("First Name: ")
+                    ln = ask("Last Name: ")
+                    street = ask("Street: ")
+                    city = ask("City: ")
+                    phone = prompt_valid_mobile("Mobile (11 digits): ")
+                    email = prompt_valid_email("Email (@gmail.com, @yahoo.com, @outlook.com): ")
+                    add_customer(pk, b_code, fn, ln, street, city, phone, email)
+
+                elif sub == "2":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    term = ask("Enter customerID, 'ALL', or 'due': ")
+                    view_customer_records(term)
+
+                elif sub == "3":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    cid = ask("Target Customer ID: ", upper = True)
+                    row = fetch_record("customer", "customerID", cid)
+                    if not row:
+                        print(f"Error: Customer ID '{cid}' was not found.")
+                        continue
+
+                    print_record_table(CUSTOMER_HEADERS, row, title = f"Current Customer [{cid}]")
+                    st = ask("New Membership Status ('active'/'due'/'expired', blank to skip): ", allow_blank = True)
+                    if st is not None:
+                        st = st.lower()
+                    street = ask("New Street (blank to skip): ", allow_blank = True)
+                    city = ask("New City (blank to skip): ", allow_blank = True)
+                    email = prompt_valid_email("New Email (blank to skip): ", allow_blank = True)
+                    phone = prompt_valid_mobile("New Mobile (blank to skip): ", allow_blank = True)
+                    update_customer(cid, st, street, city, email, phone)
+
+                elif sub == "4":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    cid = ask("Target Customer ID to delete: ", upper = True)
+                    row = fetch_record("customer", "customerID", cid)
+                    if not row:
+                        print(f"Error: Customer ID '{cid}' was not found.")
+                        continue
+
+                    print_record_table(CUSTOMER_HEADERS, row, title = f"Customer to Delete [{cid}]")
+                    confirm = ask(f"Delete customer '{cid}'? (y/n): ").lower()
+                    if confirm == "y":
+                        delete_customer(cid)
+                    else:
+                        print("Deletion cancelled.")
+
                 else:
-                    view_laundry_orders(search_term=mode)
-            elif sub == "3":
-                oid = input("Target Order ID: ").strip()
-                st = input("New Order Status ('processing' / 'done'): ").strip()
-                update_laundry_order(oid, st)
-            elif sub == "4":
-                oid = input("Target Order ID to delete: ").strip()
-                delete_laundry_order(oid)
+                    print("Invalid customer action.")
 
-        elif choice == "0":
-            print("Exiting application.")
-            break
-        else:
-            print("Invalid choice. Please try again.")
+            elif choice == "4":
+                print("\n[Laundry Orders] 1) Add  2) View/Filter  3) Update  4) Delete")
+                sub = ask("Action: ")
+
+                if sub == "1":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    b_code = ask("Branch Code: ", upper = True)
+                    cid = ask("Customer ID: ", upper = True)
+                    srv = ask("Service Type ('dry', 'wash', 'wash & dry'): ")
+                    wt = ask("Weight in KG: ")
+                    add_laundry_order(pk, b_code, cid, srv, wt)
+
+                elif sub == "2":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    mode = ask("Search by orderID, 'ALL', or type 'SERVICE' to filter by serviceType: ")
+                    if mode.lower() == "service":
+                        srv_f = ask("Enter Service Type ('dry', 'wash', 'wash & dry'): ")
+                        view_laundry_orders(service_type_filter = srv_f)
+                    else:
+                        view_laundry_orders(search_term = mode)
+
+                elif sub == "3":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    oid = ask("Target Order ID: ", upper = True)
+                    row = fetch_record("laundryOrder", "orderID", oid)
+                    if not row:
+                        print(f"Error: Order ID '{oid}' was not found.")
+                        continue
+
+                    print_record_table(ORDER_HEADERS, row, title = f"Current Order [{oid}]")
+                    st = ask("New Order Status ('processing' / 'done'): ").lower()
+                    update_laundry_order(oid, st)
+
+                elif sub == "4":
+                    pk = ask("Employee Passkey: ")
+                    if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
+                        continue
+                    oid = ask("Target Order ID to delete: ", upper = True)
+                    row = fetch_record("laundryOrder", "orderID", oid)
+                    if not row:
+                        print(f"Error: Order ID '{oid}' was not found.")
+                        continue
+
+                    print_record_table(ORDER_HEADERS, row, title = f"Order to Delete [{oid}]")
+                    confirm = ask(f"Delete order '{oid}'? (y/n): ").lower()
+                    if confirm == "y":
+                        delete_laundry_order(oid)
+                    else:
+                        print("Deletion cancelled.")
+
+                else:
+                    print("Invalid order action.")
+
+            elif choice == "0":
+                print("Exiting application.")
+                break
+
+            else:
+                print("Invalid choice. Please try again.")
+
+        except CancelAction:
+            print("\nAction cancelled. Returning to main menu.")
+            continue
 
 
 if __name__ == "__main__":
