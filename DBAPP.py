@@ -1015,6 +1015,88 @@ ORDER_HEADERS = [
     "Weight (kg)", "Order Date", "Total (PHP)", "Status"
 ]
 
+BRANCH_REVENUE_REPORT_HEADERS = [
+    "Branch Code",
+    "Branch Name",
+    "City",
+    "Total Orders",
+    "Total Weight (kg)",
+    "Total Revenue (PHP)",
+]
+
+CUSTOMER_ENGAGEMENT_REPORT_HEADERS = [
+    "Branch Code",
+    "Branch Name",
+    "City",
+    "New Customers",
+]
+
+def get_branch_revenue_report(year, month):
+    conn = create_connection()
+    if not conn:
+        print("Error: Could not connect to database.")
+        return None
+    cursor = conn.cursor()
+    try:
+        query = """
+            SELECT
+                b.branchCode,
+                b.branchName,
+                b.city,
+                COUNT(o.orderID) AS total_orders,
+                COALESCE(ROUND(SUM(o.weightInKg), 2), 0.00) AS total_weight,
+                COALESCE(ROUND(SUM(o.totalAmount), 2), 0.00) AS total_revenue
+            FROM branch b
+            INNER JOIN laundryOrder o
+                ON b.branchCode = o.branchCode
+            WHERE YEAR(o.orderDate) = %s
+              AND MONTH(o.orderDate) = %s
+            GROUP BY b.branchCode, b.branchName, b.city
+            ORDER BY b.branchCode;
+        """
+        cursor.execute(query, (int(year), int(month)))
+        return cursor.fetchall()
+    except Error as e:
+        print(f"Error generating branch revenue report: {e}")
+        return None
+    finally:
+        cursor.close()
+        if conn.is_connected():
+            conn.close()
+
+
+def get_customer_engagement_report(year, month):
+    conn = create_connection()
+    if not conn:
+        print("Error: Could not connect to database.")
+        return None
+    cursor = conn.cursor()
+    try:
+        query = """
+            SELECT
+                b.branchCode,
+                b.branchName,
+                b.city,
+                COUNT(c.customerID) AS new_customers
+            FROM branch b
+            INNER JOIN customer c
+                ON b.branchCode = c.registeredAtBranch
+            WHERE YEAR(c.dateJoined) = %s
+              AND MONTH(c.dateJoined) = %s
+            GROUP BY b.branchCode, b.branchName, b.city
+            ORDER BY b.branchCode;
+        """
+        cursor.execute(query, (int(year), int(month)))
+        return cursor.fetchall()
+    except Error as e:
+        print(f"Error generating customer engagement report: {e}")
+        return None
+    finally:
+        cursor.close()
+        if conn.is_connected():
+            conn.close()
+
+
 def run_cli():
     while True:
         try:
