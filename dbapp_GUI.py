@@ -1618,10 +1618,25 @@ class LaundromatGUI:
         self.report_tree = self.create_table(tab, BRANCH_REVENUE_REPORT_HEADERS, height=14)
 
     def configure_report_columns(self, headers):
+
         self.report_tree.configure(columns=headers)
+        col_widths = {
+            "Branch Code": 100,
+            "Branch Name": 165,
+            "City": 125,
+            "Wash Orders": 105,
+            "Dry Orders": 100,
+            "Wash & Dry Orders": 145,
+            "Total Orders": 105,
+            "Total Weight (kg)": 140,
+            "Total Revenue (PHP)": 160,
+        }
+
         for col in headers:
+            w = col_widths.get(col, 130)
             self.report_tree.heading(col, text=col)
-            self.report_tree.column(col, width=150, anchor="center")
+            self.report_tree.column(col, width=w, minwidth=w, stretch=False, anchor="center")
+        
 
     def generate_report_gui(self):
         report_choice = self.report_type_var.get().strip()
@@ -1632,8 +1647,40 @@ class LaundromatGUI:
             self.show_error("Validation Error", "Please select both a valid Year and Month.")
             return
 
-        year = int(year_str)
-        month = self.month_map[month_label]
+        try:
+            year = int(year_str)
+            month = int(self.month_map[month_label])
+        except (ValueError, TypeError):
+            self.show_error("Validation Error", "Please select a valid Year and Month.")
+            return
+
+        if report_choice == "Branch Revenue & Volume":
+            headers = BRANCH_REVENUE_REPORT_HEADERS
+            label = "Branch Revenue & Volume Report"
+            rows = get_branch_revenue_report(year, month)
+        elif report_choice == "Customer Engagement":
+            if not self.get_emp_pk():
+                return
+            headers = CUSTOMER_ENGAGEMENT_REPORT_HEADERS
+            label = "Customer Engagement Report"
+            rows = get_customer_engagement_report(year, month)
+        else:
+            self.show_error("Validation Error", "Unknown report type selected.")
+            return
+
+        if rows is None:
+            self.show_error("Report Error", "Failed to generate report from database.")
+            return
+
+        rows = list(rows)
+        self.configure_report_columns(headers)
+        self.populate_tree(self.report_tree, rows)
+
+        if not rows:
+            summary = f"{label} ({month_label}, {year}): No matching records found for this period."
+            self.report_summary_var.set(summary)
+            self.set_status(summary)
+            return
 
         if report_choice == "Branch Revenue & Volume":
             total_wash = sum(int(r[3] or 0) for r in rows)
@@ -1646,37 +1693,6 @@ class LaundromatGUI:
                 f"{label} ({month_label}, {year}) | Branches: {len(rows)} | "
                 f"Wash: {total_wash} | Dry: {total_dry} | Wash & Dry: {total_wash_dry} | "
                 f"Total Orders: {total_orders} | Weight: {total_kg:.2f} kg | Revenue: PHP {total_php:.2f}"
-            )
-        elif report_choice == "Customer Engagement":
-            if not self.get_emp_pk():
-                return
-            headers = CUSTOMER_ENGAGEMENT_REPORT_HEADERS
-            rows = get_customer_engagement_report(year, month)
-            label = "Customer Engagement Report"
-        else:
-            self.show_error("Validation Error", "Unknown report type selected.")
-            return
-
-        if rows is None:
-            self.show_error("Report Error", "Failed to generate report from database.")
-            return
-
-        self.configure_report_columns(headers)
-        self.populate_tree(self.report_tree, rows)
-
-        if not rows:
-            summary = f"{label} ({month_label}, {year}): No matching records found for this period."
-            self.report_summary_var.set(summary)
-            self.set_status(summary)
-            return
-
-        if report_choice == "Branch Revenue & Volume":
-            total_orders = sum(int(r[3] or 0) for r in rows)
-            total_kg = round(sum(float(r[4] or 0) for r in rows), 2)
-            total_php = round(sum(float(r[5] or 0) for r in rows), 2)
-            summary = (
-                f"{label} ({month_label}, {year}) | Branches: {len(rows)} | "
-                f"Orders: {total_orders} | Weight: {total_kg:.2f} kg | Revenue: PHP {total_php:.2f}"
             )
         else:
             total_new = sum(int(r[3] or 0) for r in rows)
