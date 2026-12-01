@@ -1636,11 +1636,17 @@ class LaundromatGUI:
         month = self.month_map[month_label]
 
         if report_choice == "Branch Revenue & Volume":
-            if not self.get_emp_pk():
-                return
-            headers = BRANCH_REVENUE_REPORT_HEADERS
-            rows = get_branch_revenue_report(year, month)
-            label = "Branch Revenue & Volume Report"
+            total_wash = sum(int(r[3] or 0) for r in rows)
+            total_dry = sum(int(r[4] or 0) for r in rows)
+            total_wash_dry = sum(int(r[5] or 0) for r in rows)
+            total_orders = sum(int(r[6] or 0) for r in rows)
+            total_kg = round(sum(float(r[7] or 0) for r in rows), 2)
+            total_php = round(sum(float(r[8] or 0) for r in rows), 2)
+            summary = (
+                f"{label} ({month_label}, {year}) | Branches: {len(rows)} | "
+                f"Wash: {total_wash} | Dry: {total_dry} | Wash & Dry: {total_wash_dry} | "
+                f"Total Orders: {total_orders} | Weight: {total_kg:.2f} kg | Revenue: PHP {total_php:.2f}"
+            )
         elif report_choice == "Customer Engagement":
             if not self.get_emp_pk():
                 return
