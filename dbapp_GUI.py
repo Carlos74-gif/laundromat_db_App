@@ -894,7 +894,7 @@ class LaundromatGUI:
             side=LEFT, padx=(0, 6)
         )
         ttk.Button(
-            top, text="Filter 'due'", bootstyle="info-outline", command=self.filter_customers_due
+            top, text="Filter 'expired'", bootstyle="info-outline", command=self.filter_customers_due
         ).pack(side=LEFT, padx=(0, 6))
         ttk.Button(
             top, text="Search ID", bootstyle="info-outline", command=self.search_customer_id
@@ -944,7 +944,7 @@ class LaundromatGUI:
         ttk.Combobox(
             r2,
             textvariable=self.cust_status_var,
-            values=["", "active", "due", "expired"],
+            values=["", "active", "expired"],
             width=12,
             state="readonly",
         ).pack(side=LEFT)
@@ -1024,10 +1024,10 @@ class LaundromatGUI:
             return
         cursor = conn.cursor()
         try:
-            cursor.execute("SELECT * FROM customer WHERE membershipStatus = 'due' ORDER BY customerID;")
+            cursor.execute("SELECT * FROM customer WHERE membershipStatus = 'expired' ORDER BY customerID;")
             rows = cursor.fetchall()
             self.populate_tree(self.customer_tree, rows)
-            self.set_status(f"Found {len(rows)} customer(s) with 'due' status.")
+            self.set_status(f"Found {len(rows)} customer(s) with 'expired' status.")
         except Error as e:
             self.show_error("Query Error", f"Error while filtering customers: {e}")
         finally:
@@ -1132,10 +1132,10 @@ class LaundromatGUI:
                 "Updated email must end with @gmail.com, @yahoo.com, or @outlook.com.",
             )
             return
-        if new_status is not None and new_status not in ("active", "due", "expired"):
+        if new_status is not None and new_status not in ("active", "expired"):
             self.show_error(
                 "Validation Error",
-                "Invalid membership status. Use 'active', 'due', or 'expired'.",
+                "Invalid membership status. Use 'active', or 'expired'.",
             )
             return
 

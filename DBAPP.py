@@ -697,7 +697,7 @@ def add_customer(
 
 
 def view_customer_records(search_term="ALL"):
-    """Views customers by customerID, 'ALL' (case-insensitive), or 'due' status filter."""
+    """Views customers by customerID, 'ALL' (case-insensitive), or 'expired' status filter."""
     conn = create_connection()
     if not conn:
         return
@@ -710,10 +710,10 @@ def view_customer_records(search_term="ALL"):
             cursor.execute("SELECT * FROM customer ORDER BY customerID;")
             rows = cursor.fetchall()
             print("\n--- All Customer Records ---")
-        elif lower == "due":
-            cursor.execute("SELECT * FROM customer WHERE membershipStatus = 'due' ORDER BY customerID;")
+        elif lower == "expired":
+            cursor.execute("SELECT * FROM customer WHERE membershipStatus = 'expired' ORDER BY customerID;")
             rows = cursor.fetchall()
-            print("\n--- Customers with 'due' Membership Status ---")
+            print("\n--- Customers with 'expired' Membership Status ---")
         else:
             cust_id = clean.upper()
             cursor.execute("SELECT * FROM customer WHERE customerID = %s;", (cust_id,))
@@ -757,8 +757,8 @@ def update_customer(
         return
     if new_status is not None:
         normalized_status = new_status.strip().lower()
-        if normalized_status not in ("active", "due", "expired"):
-            print("Error: Invalid membership status. Use 'active', 'due', or 'expired'.")
+        if normalized_status not in ("active", "expired"):
+            print("Error: Invalid membership status. Use 'active', or 'expired'.")
             return
         new_status = normalized_status
 
@@ -1276,7 +1276,7 @@ def run_cli():
                     pk = ask("Employee Passkey: ")
                     if not verify_passkey(pk, EMPLOYEE_PASSKEY, "employee"):
                         continue
-                    term = ask("Enter customerID, 'ALL', or 'due': ")
+                    term = ask("Enter customerID, 'ALL', or 'expired': ")
                     view_customer_records(term)
 
                 elif sub == "3":
@@ -1290,7 +1290,7 @@ def run_cli():
                         continue
 
                     print_record_table(CUSTOMER_HEADERS, row, title = f"Current Customer [{cid}]")
-                    st = ask("New Membership Status ('active'/'due'/'expired', blank to skip): ", allow_blank = True)
+                    st = ask("New Membership Status ('active'/'expired', blank to skip): ", allow_blank = True)
                     if st is not None:
                         st = st.lower()
                     street = ask("New Street (blank to skip): ", allow_blank = True)
