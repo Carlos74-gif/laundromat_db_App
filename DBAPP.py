@@ -9,7 +9,7 @@ load_dotenv("password.env")
 
 ADMIN_PASSKEY = "WASHDABEST"
 EMPLOYEE_PASSKEY = "EMP123"
-ALLOWED_EMAIL_DOMAINS = ("@gmail.com", "@yahoo.com", "@outlook.com")
+ALLOWED_EMAIL_DOMAINS = ("@gmail.com", "@yahoo.com", "@outlook.com", "@laundromat.com")
 
 SERVICE_RATES = {
     "dry": 35.0,
