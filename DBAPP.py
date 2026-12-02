@@ -1001,8 +1001,8 @@ def delete_laundry_order(order_id):
 BRANCH_HEADERS = ["Code", "Name", "Phone", "Email", "Street", "City", "Status"]
 
 EMPLOYEE_HEADERS = [
-    "ID", "First Name", "Last Name", "Role", "Year Hired",
-    "Street", "City", "Phone", "Email", "Status", "Branch"
+    "ID", "Branch", "First Name", "Last Name", "Role", "Year Hired",
+    "Street", "City", "Phone", "Email", "Status"
 ]
 
 CUSTOMER_HEADERS = [
